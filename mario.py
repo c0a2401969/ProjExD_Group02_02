@@ -1,20 +1,23 @@
 import os
 import sys
-import math
+import random
 import pygame as pg
 
 WIDTH, HEIGHT = 900, 600
 FPS = 60
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-# 色定義
-BG = (135, 206, 235)
-WHITE = (255, 255, 255)
-BLACK = (0, 0, 0)
-GREEN = (50, 205, 50)
-BROWN = (139, 69, 19)
-GOLD = (255, 215, 0)
-RED = (220, 20, 60)
+# 色関係を宣言
+GROUND = (220, 235, 237)
+FLOATING_ICE = (53, 94, 144)
+HATENA = (255, 255, 0)
+
+ground_y = HEIGHT - 50
+stage_index = 0
+ground_platforms = []
+floating_platforms = []
+hatena_platforms = []
+
 
 class Player:
     def __init__(self, x, y):
@@ -23,19 +26,6 @@ class Player:
         self.vy = 0.0
         self.speed = 5
         self.jump_power = 14
-        # 追加機能1(近藤): パワーアップ機能の状態を保持
-        self.base_speed = self.speed
-        self.base_jump_power = self.jump_power
-        self.jump_enabled = True
-        # パワーアップ状態
-        self.power = None  # 'fire','ice','jump','suberu','muteki'
-        self.power_time = 0.0
-        self.can_kill_on_touch = False
-        # 衝突後の短い無敵フレーム（秒）
-        self.invul_time = 0.0
-        # 向きフラグ: 1 = 右, -1 = 左
-        # 追加機能3(近藤): 向き（弾発射時に使用）
-        self.facing = 1
         self.on_ground = False
 
     def handle_input(self, keys):
@@ -44,120 +34,46 @@ class Player:
             self.vx = -self.speed
         if keys[pg.K_RIGHT] or keys[pg.K_d]:
             self.vx = self.speed
-        # 移動時に向きを更新する
-        if self.vx > 0:
-            self.facing = 1
-        elif self.vx < 0:
-            self.facing = -1
-        if (keys[pg.K_SPACE] or keys[pg.K_z] or keys[pg.K_UP]) and self.on_ground and self.jump_enabled:
+        if (keys[pg.K_SPACE] or keys[pg.K_z] or keys[pg.K_UP]) and self.on_ground:
             self.vy = -self.jump_power
             self.on_ground = False
 
     def apply_gravity(self):
-        self.vy += 0.8  # 重力
+        self.vy += 0.8
         if self.vy > 20:
             self.vy = 20
 
     def update(self, platforms):
-        # 水平移動
         self.rect.x += int(self.vx)
         self.collide(self.vx, 0, platforms)
-        # 垂直移動
         self.apply_gravity()
         self.rect.y += int(self.vy)
         self.on_ground = False
         self.collide(0, self.vy, platforms)
 
+        # 画面左に進めないようにする
+        if self.rect.left < 0:
+            self.rect.left = 0
+            self.vx = 0
+
     def collide(self, vx, vy, platforms):
         for p in platforms:
             if self.rect.colliderect(p):
-                if vx > 0:  # 右
+                if vx > 0:
                     self.rect.right = p.left
-                if vx < 0:  # 左
+                if vx < 0:
                     self.rect.left = p.right
-                if vy > 0:  # 落下
+                if vy > 0:
                     self.rect.bottom = p.top
                     self.vy = 0
                     self.on_ground = True
-                if vy < 0:  # ジャンプ
+                if vy < 0:
                     self.rect.top = p.bottom
                     self.vy = 0
 
     def draw(self, surf):
-        # パワーアップに応じてキャラクターの色が変わる
-        if self.power == 'muteki':
-            # レインボー
-            t = pg.time.get_ticks() / 100.0
-            r = int((1 + math.sin(t)) * 127) % 256
-            g = int((1 + math.sin(t + 2)) * 127) % 256
-            b = int((1 + math.sin(t + 4)) * 127) % 256
-            color = (r, g, b)
-        elif self.power == 'fire':
-            color = (255, 140, 0)  # オレンジ（火）
-        elif self.power == 'ice':
-            color = (100, 200, 255)  # 水色（氷）
-        elif self.power == 'jump':
-            color = (255, 215, 0)  # ゴールド
-        elif self.power == 'suberu':
-            color = (160, 160, 160)  # グレー
-        else:
-            color = RED
-        pg.draw.rect(surf, color, self.rect)
+        pg.draw.rect(surf, (255, 0, 0), self.rect)
 
-    def apply_power(self, power: str, duration: float = 8.0):
-        """
-        プレイヤーに数秒間パワーアップを適用します。
-        power: 'fire','ice','jump','suberu','muteki'
-        """
-        # 以前のクラスをリセットする
-        self.speed = self.base_speed
-        self.jump_power = self.base_jump_power
-        self.jump_enabled = True
-        self.can_kill_on_touch = False
-
-        self.power = power
-        self.power_time = float(duration)
-
-        if power == 'fire' or power == 'ice':
-            self.can_kill_on_touch = True
-        elif power == 'jump':
-            self.jump_power = self.base_jump_power * 2
-        elif power == 'suberu':
-            self.speed = int(self.base_speed * 1.6)
-            self.jump_enabled = False
-        elif power == 'muteki':
-            # muteki: 敵の衝突を無視（無敵状態）
-            pass
-
-    def update_power(self, dt: float):
-        """
-        時間切れが来たら元の状態に戻る
-        """
-        # パワー時間の減少
-        if self.power_time > 0:
-            self.power_time -= dt
-            if self.power_time <= 0:
-                # 時間切れで元に戻す
-                self.power = None
-                self.power_time = 0.0
-                self.speed = self.base_speed
-                self.jump_power = self.base_jump_power
-                self.jump_enabled = True
-                self.can_kill_on_touch = False
-        # 無敵時間の減少
-        if self.invul_time > 0:
-            self.invul_time -= dt
-            if self.invul_time < 0:
-                self.invul_time = 0.0
-
-    def clear_power(self):
-        """能力が切れたら、基本ステータスに戻す"""
-        self.power = None
-        self.power_time = 0.0
-        self.speed = self.base_speed
-        self.jump_power = self.base_jump_power
-        self.jump_enabled = True
-        self.can_kill_on_touch = False
 
 class Enemy:
     def __init__(self, x, y, w=40, h=40, left_bound=None, right_bound=None):
@@ -179,208 +95,275 @@ class Enemy:
         pg.draw.rect(surf, (80, 0, 80), self.rect)
 
 
-# 追加機能2(近藤): アイテム（パワーアップ）クラス
-class Item:
-    """パワーアップアイテム"""
-    def __init__(self, x, y, kind: str, w=16, h=16, duration: float = 8.0):
-        self.rect = pg.Rect(x, y, w, h)
-        self.kind = kind  # 'fire','ice','jump','suberu','muteki'
-        self.duration = duration
+def build_stage1():
+    """
+    1つ目のステージを生成する関数
+    戻り値：地面・浮島・はてなブロック・敵のリスト(以下build関数は同文)
+    """
+    ground_platforms = [
+        pg.Rect(0, ground_y, 200, 40),
+        pg.Rect(250, ground_y, 50, 40),
+        pg.Rect(350, ground_y, 50, 40),
+        pg.Rect(500, ground_y, 50, 40),
+        pg.Rect(600, ground_y, 50, 40),
+        pg.Rect(700, ground_y, WIDTH, 40)
+    ]
+    floating_platforms = [
+        pg.Rect(100, 450, 50, 50),
+        pg.Rect(250, 350, WIDTH, 50)
+    ]
+    hatena_platforms = [pg.Rect(300, 200, 50, 50)]
+    enemies = [Enemy(700, 310)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
 
-    def draw(self, surf):
-        color_map = {
-            'fire': (255, 100, 0),
-            'ice': (100, 200, 255),
-            'jump': (255, 215, 0),
-            'suberu': (160, 160, 160),
-            'muteki': (255, 0, 255),
-        }
-        color = color_map.get(self.kind, (200, 200, 200))
-        pg.draw.rect(surf, color, self.rect)
+
+def build_stage2():
+    """
+    2つ目のステージを生成する関数
+    """
+    ground_platforms = [
+        pg.Rect(0, ground_y, 550, 40),
+        pg.Rect(650, ground_y, 150, 40)
+    ]
+    floating_platforms = [
+        pg.Rect(200, 500, 50, 50),
+        pg.Rect(300, 400, 50, 50),
+        pg.Rect(400, 300, 50, 50),
+        pg.Rect(500, 200, 50, 50),
+        pg.Rect(650, 350, 50, 50),
+        pg.Rect(800, 350, 100, 50)
+    ]
+    hatena_platforms = []
+    enemies = []
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
 
 
-class Projectile:
-    """プレイヤーが火/氷の力を持っているときに発射する弾"""
-    def __init__(self, x, y, kind: str, direction: int, speed: float = 10.0):
-        self.rect = pg.Rect(int(x), int(y), 10, 10)
-        self.kind = kind
-        self.vx = speed * (1 if direction >= 0 else -1)
+def build_stage3():
+    """
+    3つ目のステージを生成する関数
+    """
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 40)]
+    floating_platforms = [
+        pg.Rect(0, 200, 250, 50),
+        pg.Rect(300, 350, 200, 50),
+        pg.Rect(600, 450, 250, 50)
+    ]
+    hatena_platforms = [
+        pg.Rect(50, 100, 50, 50),
+        pg.Rect(700, 300, 50, 50)
+        ]
+    enemies = [FoallingEnemy(300, 0), Enemy(200, 510)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
 
-    def update(self):
-        self.rect.x += int(self.vx)
 
-    def draw(self, surf):
-        color = (255, 100, 0) if self.kind == 'fire' else (100, 200, 255)
-        pg.draw.rect(surf, color, self.rect)
+def build_stage4():
+    """
+    4つ目のステージを生成する関数
+    """
+    hatena_platforms = []
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 40)]
+    floating_platforms = [
+        pg.Rect(100, ground_y-50, 50, 50),
+        pg.Rect(200, 400, 100, 50),
+        pg.Rect(350, 300, 50, 50),
+        pg.Rect(450, 200, 100, 50),
+        pg.Rect(600, 100, 50, 50),
+        pg.Rect(700, 200, 50, 50),
+        pg.Rect(800, 100, 50, 50)
+    ]
+    enemies = [Enemy(400, ground_y - 40), Enemy(650, ground_y - 40)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
 
-def build_level():
-    # 簡易的な静的レベル：プラットフォームをRectで定義
-    platforms = []
-    # 地面
-    platforms.append(pg.Rect(0, HEIGHT - 40, WIDTH, 40))
-    # 一部の乗り場
-    platforms.append(pg.Rect(100, 460, 200, 20))
-    platforms.append(pg.Rect(380, 360, 180, 20))
-    platforms.append(pg.Rect(600, 280, 220, 20))
-    platforms.append(pg.Rect(250, 520, 120, 20))
-    platforms.append(pg.Rect(480, 520, 80, 20))
-    return platforms
+
+def build_stage5():
+    """
+    5つ目のステージを生成する関数
+    """
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 40)]
+    floating_platforms = [
+        pg.Rect(150, 500, 50, 50),
+        pg.Rect(200, 450, 50, 50),
+        pg.Rect(250, 400, 50, 150),
+        pg.Rect(750, 450, 50, 100),
+        pg.Rect(800, 450, 100, 50),
+        pg.Rect(400, 300, 150, 50),
+        pg.Rect(650, 200, 250, 50)
+    ]
+    hatena_platforms = [pg.Rect(750, 100, 50, 50)]
+    enemies = [Enemy(350, ground_y - 40),Enemy(450, ground_y - 40),Enemy(550, ground_y - 40),Enemy(650, ground_y - 40)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
+
+
+def build_stage6():
+    """
+    6つ目のステージを生成する関数
+    """
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 40)]
+    floating_platforms = [
+        pg.Rect(0, 500, 50, 50),
+        pg.Rect(350, 500, 200, 50),
+        pg.Rect(300, 300, 250, 50),
+        pg.Rect(650, 400, 50, 50),
+        pg.Rect(700, 450, 200, 50)
+    ]
+    hatena_platforms = [pg.Rect(400, 200, 50, 50)]
+    enemies = [FallingEnemy(200, 0)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
+
+
+def build_stage7():
+    """
+    7つ目のステージを生成する関数
+    """
+    ground_platforms = [
+        pg.Rect(0, ground_y, 250, 40),
+        pg.Rect(350, ground_y, 350, 40),
+        pg.Rect(800, ground_y, 100, 40)
+    ]
+    floating_platforms = []
+    hatena_platforms = [pg.Rect(150, 450, 50, 50)]
+    enemies = [FallingEnemy(500, 0)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
+
+
+def build_stage8():
+    """
+    8つ目のステージを生成する関数
+    戻り値：地面のリスト、浮島のリスト、はてなブロックのリスト
+    """
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 40)]
+    floating_platforms = [
+        pg.Rect(150, 500, 50, 50),
+        pg.Rect(200, 400, 250, 50),
+        pg.Rect(750, 500, 50, 50),
+        pg.Rect(500, 400, 250, 50)
+    ]
+    hatena_platforms = [pg.Rect(450, 250, 50, 50)]
+    enemies = [Enemy(700, ground_y - 40), FallingEnemy(150, 0)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
+
+
+def build_stage9():
+    """
+    9つ目のステージを生成する関数
+    """
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 40)]
+    floating_platforms = [pg.Rect(150, 450, 150, 50),pg.Rect(300, 350, 150, 50), pg.Rect(400, 250, 150, 50),pg.Rect(500, 350, 150, 50),pg.Rect(650, 450, 150, 50)]
+    hatena_platforms = []
+    enemies = [Enemy(300, ground_y - 40)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
+
+
+def build_stage10():
+    """
+    10つ目のステージを生成する関数
+    """
+    ground_platforms = [pg.Rect(0, ground_y, 550, 40),pg.Rect(650, ground_y, 250, 40)]
+    floating_platforms = [pg.Rect(150, 500, 400, 50),pg.Rect(250, 450, 300, 50),pg.Rect(350, 400, 200, 50),pg.Rect(450, 350, 100, 50),pg.Rect(650, 350, 250, 200),pg.Rect(700, 300, 200, 50)]
+    hatena_platforms = []
+    enemies = [FalingEnemy(750, 0)]
+    return ground_platforms, floating_platforms, hatena_platforms, enemies
+
+
+def build_goal():
+    """
+    ゴールステージ画面を生成する関数。旗に触れるとゴールする。
+    戻り値：ステージ名、地面のリスト、ゴールのリスト(中身は１つだけ)
+    """
+    ground_platforms = [pg.Rect(0, ground_y, WIDTH, 50)]
+    goal_platforms = []  # ゴール処理
+    return ground_platforms, goal_platforms
+
+#STAGE_BUILDERS = [build_stage1,build_stage2,build_stage3,build_stage4,build_stage5,build_stage6,build_stage7,build_stage8,build_stage9,build_stage10]
+STAGE_BUILDERS = [build_stage10]  # デバッグ用
+
 
 def main():
     pg.init()
     screen = pg.display.set_mode((WIDTH, HEIGHT))
-    pg.display.set_caption('Mini Mario')
     clock = pg.time.Clock()
+    hatena_img = pg.image.load("hatena.png").convert_alpha()
+    bg_img = pg.image.load("background.png").convert()
 
     player = Player(50, HEIGHT - 90)
-    platforms = build_level()
-    coins = [pg.Rect(150, 420, 12, 12), pg.Rect(420, 320, 12, 12), pg.Rect(650, 240, 12, 12), pg.Rect(270, 480, 12, 12)]
-    enemies = [Enemy(420, HEIGHT-80, left_bound=400, right_bound=760)]
 
-    # レベルに配置するパワーアップアイテム
-    items = [
-        Item(200, 420, 'fire'),
-        Item(440, 300, 'ice'),
-        Item(680, 220, 'jump'),
-        Item(300, 480, 'suberu'),
-        Item(520, 500, 'muteki'),
-    ]
-
-    # 球発射
-    projectiles = []
-
-    score = 0
-
+    global stage_index
+    if(stage_index == 0):  # 最初のステージ構築
+        ground_platforms, floating_platforms, hatena_platforms,enemies = random.choice(STAGE_BUILDERS)()
+    platforms = ground_platforms + floating_platforms + hatena_platforms + enemies
+    goal_platforms = []
     font = pg.font.Font(None, 36)
-
+    score = 0
     running = True
+
     while running:
         dt = clock.tick(FPS) / 1000.0
         for event in pg.event.get():
             if event.type == pg.QUIT:
                 running = False
-            if event.type == pg.KEYDOWN and event.key == pg.K_x:
-                # プレイヤーが火または氷の力を持っている場合にのみ発射物を生成します
-                if player.power in ('fire', 'ice'):
-                    # プレイヤーの前方に出現
-                    px = player.rect.centerx + player.facing * (player.rect.width//2 + 5)
-                    py = player.rect.centery
-                    projectiles.append(Projectile(px, py, player.power, player.facing))
+
         keys = pg.key.get_pressed()
         player.handle_input(keys)
-
         player.update(platforms)
-        # パワーアップタイマーを更新する
-        player.update_power(dt)
+
         for e in enemies:
             e.update()
 
-        # 発射物を更新する
-        for p in projectiles[:]:
-            p.update()
-            # 画面外の場合は削除
-            if p.rect.right < 0 or p.rect.left > WIDTH:
-                try:
-                    projectiles.remove(p)
-                except ValueError:
-                    pass
-            else:
-                # 発射物と敵の衝突
-                for e in enemies[:]:
-                    if p.rect.colliderect(e.rect):
-                        try:
-                            enemies.remove(e)
-                        except ValueError:
-                            pass
-                        try:
-                            projectiles.remove(p)
-                        except ValueError:
-                            pass
-                        score += 5
-                        break
-
-        # コインの取得
-        for c in coins[:]:
-            if player.rect.colliderect(c):
-                coins.remove(c)
-                score += 1
-
-        # アイテムのピックアップ（パワーアップ）
-        for it in items[:]:
-            if player.rect.colliderect(it.rect):
-                player.apply_power(it.kind, duration=it.duration)
-                items.remove(it)
-
-        # 敵との衝突
-        dead = False
-        for e in enemies[:]:
-            if player.rect.colliderect(e.rect):
-                # 変更: muteki（無敵）は敵に触れると敵を倒す
-                if player.power == 'muteki':
-                    try:
-                        enemies.remove(e)
-                    except ValueError:
-                        pass
-                    player.vy = -8
-                    continue
-                # プレイヤーが火/氷の力を持っている場合、触れても敵は倒さず、デフォルト状態に戻る
-                # 敵を倒すのは踏みつけ（プレイヤーが下向きに当たったとき）のみ
-                if (player.vy > 0 and player.rect.bottom - e.rect.top < 20):
-                    try:
-                        enemies.remove(e)
-                    except ValueError:
-                        pass
-                    player.vy = -8
-                else:
-                    # 火/氷のパワーを持っている場合、触れても敵は倒さずパワーだけ消える。
-                    # プレイヤーはその場に留まる（死なない、跳ね返らない）
-                    if player.power in ('fire', 'ice'):
-                        player.clear_power()
-                        i = 0
-                        # 何もしない（そのまま留まる）
-                        pass
-                    
-                    else:
-                        dead = True
-
+        # 穴に落ちたら死亡
         if player.rect.top > HEIGHT:
-            dead = True
-
-        if dead:
-            # リスポーン
             player = Player(50, HEIGHT - 90)
-            enemies = [Enemy(420, HEIGHT-80, left_bound=400, right_bound=760)]
-            coins = [pg.Rect(150, 420, 12, 12), pg.Rect(420, 320, 12, 12), pg.Rect(650, 240, 12, 12), pg.Rect(270, 480, 12, 12)]
-            # アイテムも復活させる
-            items = [
-                Item(200, 420, 'fire'),
-                Item(440, 300, 'ice'),
-                Item(680, 220, 'jump'),
-                Item(300, 480, 'suberu'),
-                Item(520, 500, 'muteki'),
-            ]
-            score = 0
+            break
 
-        # draw
-        screen.fill(BG)
-        for p in platforms:
-            pg.draw.rect(screen, BROWN, p)
-        for c in coins:
-            pg.draw.rect(screen, GOLD, c)
-        for it in items:
-            it.draw(screen)
-        for e in enemies:
-            e.draw(screen)
-        for p in projectiles:
+        # ステージ切り替え
+        if player.rect.right > WIDTH:
+            enemies = []
+            if stage_index == 5:
+                # ゴール
+                ground_platforms = []
+                floating_platforms = []
+                hatena_platforms = []
+                ground_platforms, goal_platforms = build_goal()
+                platforms = ground_platforms + goal_platforms
+            else:
+                # 次のステージ
+                ground_platforms = []
+                floating_platforms = []
+                hatena_platforms = []
+                enemies = []
+                ground_platforms, floating_platforms, hatena_platforms, enemies = random.choice(STAGE_BUILDERS)()
+                platforms = ground_platforms + floating_platforms + hatena_platforms + enemies
+                stage_index += 1
+
+            player.rect.left = 0
+            player.update(platforms)
+
+        # 描画
+        screen.blit(bg_img, (0, 0))
+
+        # 地面・浮島・はてなブロック・ゴール描画
+        for p in ground_platforms:
+            pg.draw.rect(screen, GROUND, p)
+        for p in floating_platforms:
+            pg.draw.rect(screen, FLOATING_ICE, p)
+        for p in hatena_platforms:
+            img = pg.transform.scale(hatena_img, (p.width, p.height))
+            screen.blit(img, p.topleft)
+        for p in enemies:
             p.draw(screen)
+        if stage_index == 5:
+            for g in goal_platforms:
+                pg.draw.rect(screen, (255, 215, 0), g)
+
         player.draw(screen)
-
-        txt = font.render(f'Score: {score}', True, BLACK)
+        txt = font.render(f'Score: {score}', True, (255, 255, 255))
         screen.blit(txt, (10, 10))
-
+        sea = pg.Surface((WIDTH, HEIGHT-30), pg.SRCALPHA)
+        sea.fill((0, 98, 197, 127))
+        screen.blit(sea, (0, HEIGHT-30))
         pg.display.flip()
 
     pg.quit()
+
 
 if __name__ == '__main__':
     main()
